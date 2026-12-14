@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>DocuMind AI</title>
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script>
+    (function () {
+      try {
+        var mobile = window.matchMedia("(max-width: 800px)").matches;
+        var saved = localStorage.getItem("documind.sidebar");
+        var open = mobile ? false : saved === null || saved === "1";
+        if (!open) document.documentElement.classList.add("sidebar-collapsed");
+      } catch (error) {
+        /* Sidebar preference is optional. */
+      }
+    })();
+  </script>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar" aria-label="Sidebar">
+      <div class="sidebar-inner">
+        <div class="sidebar-top">
+          <div class="brand">
+            <img src="assets/logo.svg" alt="" width="28" height="28">
+            <span>DocuMind AI</span>
+          </div>
+          <button class="new-chat" id="new-chat" type="button">
+            <span data-icon="plus"></span>
+            <span>New chat</span>
+          </button>
+          <label class="search">
+            <span data-icon="search"></span>
+            <span class="sr-only">Search chats</span>
+            <input id="search" type="search" placeholder="Search chats" autocomplete="off">
+          </label>
+        </div>
+        <nav class="history" id="history" aria-label="Chat history"></nav>
+        <div class="sidebar-footer">
+          <button class="settings-btn" id="settings-btn" type="button">
+            <span data-icon="settings"></span>
+            <span>Settings</span>
+          </button>
+          <div class="profile">
+            <span class="profile-avatar" aria-hidden="true">G</span>
+            <span class="profile-text">
+              <span class="profile-name">Guest</span>
+              <span class="profile-sub">Profile</span>
+            </span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="backdrop" id="backdrop"></div>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn" id="sidebar-toggle" type="button" aria-controls="sidebar" aria-expanded="true">
+          <span data-icon="panel"></span>
+          <span class="sr-only" id="sidebar-toggle-label">Hide sidebar</span>
+        </button>
+        <p class="topbar-title" id="topbar-title"></p>
+      </header>
+
+      <section class="thread" id="thread" aria-label="Conversation">
+        <div class="welcome" id="welcome">
+          <div class="welcome-inner">
+            <div class="welcome-copy">
+              <h1>What would you like to know today?</h1>
+              <p>Ask questions based on your uploaded documents.</p>
+            </div>
+            <div class="suggestions">
+              <button class="suggestion" type="button" data-prompt="Explain a topic from my documents.">Explain a topic from my documents.</button>
+              <button class="suggestion" type="button" data-prompt="Summarize an important concept.">Summarize an important concept.</button>
+              <button class="suggestion" type="button" data-prompt="Find specific information in my documents.">Find specific information in my documents.</button>
+            </div>
+          </div>
+        </div>
+        <div class="messages" id="messages" hidden></div>
+      </section>
+
+      <form class="composer" id="composer">
+        <div class="composer-inner">
+          <div class="composer-box">
+            <label class="sr-only" for="message-input">Message</label>
+            <textarea id="message-input" rows="1" placeholder="Ask anything about your documents..."></textarea>
+            <button class="send-btn" id="send-btn" type="submit" disabled aria-label="Send message">
+              <span data-icon="send"></span>
+            </button>
+          </div>
+          <p class="composer-hint">Enter to send · Shift + Enter for a new line</p>
+        </div>
+      </form>
+    </main>
+  </div>
+
+  <div class="menu" id="conv-menu" role="menu" hidden>
+    <button type="button" role="menuitem" data-action="rename">
+      <span data-icon="pencil"></span>
+      <span>Rename</span>
+    </button>
+    <button type="button" role="menuitem" data-action="delete" class="danger">
+      <span data-icon="trash"></span>
+      <span>Delete</span>
+    </button>
+  </div>
+
+  <dialog class="dialog" id="settings-dialog" aria-labelledby="settings-title">
+    <h2 id="settings-title">Settings</h2>
+    <p>Conversations are saved in this browser. Answers are samples until the Python RAG service is connected.</p>
+    <div class="dialog-actions">
+      <button class="btn btn-danger-text" id="clear-chats" type="button">Clear all chats</button>
+      <button class="btn btn-primary" id="close-settings" type="button">Close</button>
+    </div>
+  </dialog>
+
+  <dialog class="dialog" id="confirm-dialog" aria-labelledby="confirm-title">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-text"></p>
+    <div class="dialog-actions">
+      <button class="btn" id="confirm-cancel" type="button">Cancel</button>
+      <button class="btn btn-danger" id="confirm-ok" type="button">Delete</button>
+    </div>
+  </dialog>
+
+  <script src="script.js"></script>
+</body>
+</html>
