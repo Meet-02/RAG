@@ -1,0 +1,7 @@
+.env
+venv/
+__pycache__/
+*.py[cod]
+jupyter/
+.ipynb_checkpoints/
+faiss_store/
