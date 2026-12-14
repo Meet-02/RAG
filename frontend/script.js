@@ -527,10 +527,35 @@ function mockAnswer(query) {
 // if (!response.ok) throw new Error("Request failed");
 // const data = await response.json();
 // return data.answer;
+
 async function getAssistantReply(query) {
-  await wait(800);
-  return mockAnswer(query);
+
+    const response = await fetch("http://127.0.0.1:8000/chat", {
+        method: "POST",
+
+        headers: {
+            "Content-Type": "application/json"
+        },
+
+        body: JSON.stringify({
+            question: query,
+            top_k: 5
+        })
+    });
+
+    if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+
+        throw new Error(
+            errorData.detail || "Failed to get response from FastAPI."
+        );
+    }
+
+    const data = await response.json();
+
+    return data.answer;
 }
+
 
 async function sendMessage(query) {
   let conversation = getActive();
@@ -558,9 +583,10 @@ async function sendMessage(query) {
   const conversationId = conversation.id;
   let answer = "Something went wrong while preparing a response. Please try again.";
   try {
-    answer = await getAssistantReply(query);
+      answer = await getAssistantReply(query);
   } catch (error) {
-    answer = "Something went wrong while preparing a response. Please try again.";
+      console.error("Chat API Error:", error);
+      answer = error.message || "Something went wrong. Please try again.";
   }
 
   const current = findConversation(conversationId);

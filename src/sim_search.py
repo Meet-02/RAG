@@ -22,7 +22,17 @@ class RAGSearch:
     def search_and_summarize(self, query: str, top_k: int = 5) -> str:
         if not query or not query.strip():
             raise ValueError("Query cannot be empty.")
-        results = self.vectorstore.query(query, top_k=top_k)
+        results = self.vectorstore.query(query, top_k=max(top_k,8))
+        print("\n========== RETRIEVAL RESULTS ==========")
+        print("Query:", query)
+
+        for i, item in enumerate(results):
+            print(f"\nResult {i + 1}")
+            print("Similarity:", item["similarity"])
+            print("Source:", item["metadata"].get("source"))
+            print("Text:", item["metadata"].get("text", "")[:300])
+
+        print("=======================================\n")
         context = "\n\n".join(
             item["metadata"].get("text", "")
             for item in results if item.get("metadata") and item["metadata"].get("text")
@@ -33,6 +43,9 @@ class RAGSearch:
         Answer using ONLY the context below.
 
         Instructions:
+        - Interpret technical terms and abbreviations using the surrounding document context.
+        - Do not reject relevant information merely because the question is phrased briefly.
+        - Consider all retrieved chunks together before deciding that information is unavailable.
         - Give a clear, detailed explanation appropriate to the question.
         - Use headings, steps, and bullet points where useful.
         - Include examples or code only if supported by the context.
