@@ -30,6 +30,7 @@ class RAGSearch:
             print(f"\nResult {i + 1}")
             print("Similarity:", item["similarity"])
             print("Source:", item["metadata"].get("source"))
+            print("Page Number:", item["metadata"].get("page_number"))
             print("Text:", item["metadata"].get("text", "")[:300])
 
         print("=======================================\n")
