@@ -111,6 +111,32 @@ html.sidebar-collapsed .sidebar {
   padding: 12px;
 }
 
+.admin-entry { color: var(--muted); }
+.admin-entry .icon { width: 16px; height: 16px; }
+
+.admin-dialog { width: min(540px, calc(100vw - 32px)); max-height: min(700px, calc(100vh - 32px)); overflow: auto; }
+.admin-dialog::backdrop { background: rgba(15, 23, 42, 0.48); backdrop-filter: blur(2px); }
+.admin-heading, .admin-list-heading, .admin-documents li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.admin-heading h2, .admin-list-heading h3 { margin: 0; }
+.admin-eyebrow { margin: 0 0 4px; color: var(--faint); font-size: 11px; font-weight: 700; letter-spacing: .08em; }
+.admin-unlock, .admin-upload { display: grid; gap: 10px; margin-top: 20px; }
+.admin-unlock p { margin: 0; color: var(--muted); }
+.admin-unlock label, .admin-upload label { font-weight: 600; }
+.admin-unlock input, .admin-upload input { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; background: #fff; }
+.admin-unlock .btn, .admin-upload .btn { justify-self: end; }
+.admin-error, .admin-status { padding: 10px 12px; border-radius: 9px; font-size: 13px; }
+.admin-error, .admin-status.is-error { color: #9b1c1c; background: #fef2f2; }
+.admin-status.is-success { color: #166534; background: #f0fdf4; }
+.admin-list-heading { margin-top: 20px; }
+.admin-documents { display: grid; gap: 6px; max-height: 230px; overflow: auto; margin: 12px 0; padding: 0; list-style: none; }
+.admin-documents li { min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; }
+.admin-documents li > span { overflow-wrap: anywhere; }
+.admin-documents .admin-empty { justify-content: center; color: var(--muted); }
+.admin-upload { padding-top: 16px; border-top: 1px solid var(--border); }
+.admin-busy { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 13px; color: var(--muted); background: #f7f7f8; border-radius: 9px; }
+.spinner { width: 20px; height: 20px; flex: 0 0 auto; border: 2px solid #d1d5db; border-top-color: var(--accent); border-radius: 50%; animation: admin-spin .8s linear infinite; }
+@keyframes admin-spin { to { transform: rotate(360deg); } }
+
 .brand {
   display: flex;
   align-items: center;

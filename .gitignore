@@ -6,3 +6,4 @@ jupyter/
 .ipynb_checkpoints/
 faiss_store/
 qdrant_store/
+documind.db

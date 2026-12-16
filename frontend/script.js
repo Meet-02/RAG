@@ -1,9 +1,32 @@
 const STORAGE_KEY = "documind.chats";
 const SIDEBAR_KEY = "documind.sidebar";
+const TOKEN_STORAGE = "documind.token";
+const USER_STORAGE = "documind.user";
+const ADMIN_KEY_STORAGE = "documind.adminKey";
+const API_BASE = "http://127.0.0.1:8000";
 const GROUP_ORDER = ["Today", "Yesterday", "Previous 7 Days", "Older"];
 
+// Redirect immediately if user is not logged in
+if (!localStorage.getItem(TOKEN_STORAGE)) {
+  window.location.replace("login.html");
+}
+
+function authHeaders(extra = {}) {
+  return {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${localStorage.getItem(TOKEN_STORAGE) || ""}`,
+    ...extra
+  };
+}
+
+function logoutUser() {
+  localStorage.removeItem(TOKEN_STORAGE);
+  localStorage.removeItem(USER_STORAGE);
+  window.location.replace("login.html");
+}
+
 const state = {
-  conversations: loadConversations(),
+  conversations: [],
   activeId: null,
   renamingId: null
 };
@@ -32,6 +55,19 @@ const messagesEl = document.getElementById("messages");
 const composer = document.getElementById("composer");
 const messageInput = document.getElementById("message-input");
 const sendBtn = document.getElementById("send-btn");
+const adminOpen = document.getElementById("admin-open");
+const adminModal = document.getElementById("admin-modal");
+const adminClose = document.getElementById("admin-close");
+const adminUnlockForm = document.getElementById("admin-unlock-form");
+const adminKeyInput = document.getElementById("admin-key");
+const adminAuthError = document.getElementById("admin-auth-error");
+const adminContent = document.getElementById("admin-content");
+const adminDocuments = document.getElementById("admin-documents");
+const adminUploadForm = document.getElementById("admin-upload-form");
+const adminFile = document.getElementById("admin-file");
+const adminLock = document.getElementById("admin-lock");
+const adminStatus = document.getElementById("admin-status");
+const adminBusy = document.getElementById("admin-busy");
 
 let confirmResolver = null;
 
@@ -46,16 +82,34 @@ function icon(name) {
     copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
     pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
-    trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>'
+    trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+    lock: '<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/>',
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>'
   };
 
-  return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
+  return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || ""}</svg>`;
 }
 
 function injectIcons() {
   document.querySelectorAll("[data-icon]").forEach((slot) => {
     slot.innerHTML = icon(slot.dataset.icon);
   });
+}
+
+function renderUserProfile() {
+  try {
+    const user = JSON.parse(localStorage.getItem(USER_STORAGE) || "null");
+    if (!user) return;
+    const name = (user.name || "User").trim();
+    const avatarEl = document.getElementById("profile-avatar");
+    const nameEl = document.getElementById("profile-name");
+    const emailEl = document.getElementById("profile-email");
+    if (avatarEl) avatarEl.textContent = name.charAt(0).toUpperCase() || "U";
+    if (nameEl) nameEl.textContent = name;
+    if (emailEl && user.email) emailEl.textContent = user.email;
+  } catch (error) {
+    /* Ignore malformed profile data */
+  }
 }
 
 function uid() {
@@ -71,16 +125,6 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;");
 }
 
-function loadConversations() {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map(normalizeConversation).filter(Boolean);
-  } catch (error) {
-    return [];
-  }
-}
-
 function normalizeConversation(conversation) {
   if (!conversation || typeof conversation.id !== "string" || !Array.isArray(conversation.messages)) {
     return null;
@@ -92,6 +136,7 @@ function normalizeConversation(conversation) {
       id: message.id,
       role: message.role,
       content: message.pending ? "The response was interrupted. Please send your question again." : message.content,
+      sources: Array.isArray(message.sources) ? message.sources : [],
       createdAt: Number(message.createdAt) || Date.now(),
       pending: false
     }));
@@ -107,11 +152,19 @@ function normalizeConversation(conversation) {
   };
 }
 
-function persist() {
+async function fetchUserConversations() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.conversations));
+    const res = await fetch(`${API_BASE}/conversations`, { headers: authHeaders() });
+    if (res.status === 401) {
+      logoutUser();
+      return;
+    }
+    if (!res.ok) throw new Error("Failed to load conversations.");
+    const data = await res.json();
+    state.conversations = (data.conversations || []).map(normalizeConversation).filter(Boolean);
+    render();
   } catch (error) {
-    console.error("Could not save conversations.", error);
+    console.error("Could not load user conversations:", error);
   }
 }
 
@@ -289,6 +342,16 @@ function renderHistory() {
   `).join("");
 }
 
+function renderSources(sources) {
+  if (!Array.isArray(sources) || !sources.length) return "";
+  const badges = sources.map((src) => {
+    const title = escapeHtml(src.document_title || "Document");
+    const page = src.page_number !== null && src.page_number !== undefined ? ` (p. ${escapeHtml(src.page_number)})` : "";
+    return `<span class="source-badge" style="display:inline-block;font-size:0.75rem;padding:2px 8px;margin:4px 4px 0 0;border-radius:6px;background:rgba(255,255,255,0.08);color:#cbd5e1;">${title}${page}</span>`;
+  }).join("");
+  return `<div class="message-sources" style="margin-top:8px;">${badges}</div>`;
+}
+
 function renderMessage(message) {
   if (message.role === "user") {
     return `<article class="message user"><div class="message-body"><div class="message-content">${escapeHtml(message.content)}</div></div></article>`;
@@ -296,7 +359,7 @@ function renderMessage(message) {
 
   const body = message.pending
     ? `<div class="typing" role="status"><span></span><span></span><span></span><span class="sr-only">DocuMind is writing</span></div>`
-    : `<div class="message-content">${renderMarkdown(message.content)}</div><button class="copy-btn" type="button" data-action="copy" data-message-id="${escapeHtml(message.id)}">${icon("copy")}<span class="copy-label">Copy</span></button>`;
+    : `<div class="message-content">${renderMarkdown(message.content)}</div>${renderSources(message.sources)}<button class="copy-btn" type="button" data-action="copy" data-message-id="${escapeHtml(message.id)}">${icon("copy")}<span class="copy-label">Copy</span></button>`;
 
   return `<article class="message assistant"><img class="avatar" src="assets/logo.svg" alt="" width="28" height="28"><div class="message-body">${body}</div></article>`;
 }
@@ -395,13 +458,26 @@ function startRename(id) {
   input.select();
 }
 
-function saveRename(id, value) {
+async function saveRename(id, value) {
   if (state.renamingId !== id) return;
   const conversation = findConversation(id);
-  const title = value.trim().replace(/\s+/g, " ");
-  if (conversation && title) conversation.title = title.slice(0, 80);
+  const title = value.trim().replace(/\s+/g, " ").slice(0, 80);
   state.renamingId = null;
-  persist();
+
+  if (conversation && title && title !== conversation.title) {
+    conversation.title = title;
+    try {
+      const res = await fetch(`${API_BASE}/conversations/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: authHeaders(),
+        body: JSON.stringify({ title })
+      });
+      if (res.status === 401) return logoutUser();
+    } catch (error) {
+      console.error("Failed to rename conversation on server:", error);
+    }
+  }
+
   renderHistory();
   renderTopbar();
 }
@@ -423,15 +499,24 @@ async function deleteConversation(id) {
 
   const confirmed = await askConfirm({
     title: "Delete conversation?",
-    text: `"${conversation.title}" will be removed from this browser.`,
+    text: `"${conversation.title}" will be permanently deleted.`,
     okLabel: "Delete"
   });
   if (!confirmed) return;
 
+  try {
+    const res = await fetch(`${API_BASE}/conversations/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: authHeaders()
+    });
+    if (res.status === 401) return logoutUser();
+  } catch (error) {
+    console.error("Failed to delete conversation on server:", error);
+  }
+
   state.conversations = state.conversations.filter((item) => item.id !== id);
   if (state.activeId === id) state.activeId = null;
   if (state.renamingId === id) state.renamingId = null;
-  persist();
   render();
 }
 
@@ -441,124 +526,56 @@ async function clearConversations() {
 
   const confirmed = await askConfirm({
     title: "Clear all chats?",
-    text: "This removes every saved conversation from this browser.",
+    text: "This removes every saved conversation from your account.",
     okLabel: "Clear all"
   });
   if (!confirmed) return;
 
+  try {
+    const res = await fetch(`${API_BASE}/conversations`, {
+      method: "DELETE",
+      headers: authHeaders()
+    });
+    if (res.status === 401) return logoutUser();
+  } catch (error) {
+    console.error("Failed to clear conversations on server:", error);
+  }
+
   state.conversations = [];
   state.activeId = null;
   state.renamingId = null;
-  persist();
   render();
 }
 
-function wait(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+async function getAssistantReply(query, conversationId, history = []) {
+  const response = await fetch(`${API_BASE}/chat`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({
+      question: query,
+      top_k: 5,
+      conversation_id: conversationId,
+      history
+    })
+  });
 
-function mockAnswer(query) {
-  const topic = query.replace(/```/g, " ").replace(/[*#]/g, "").replace(/\s+/g, " ").trim();
-  const lower = topic.toLowerCase();
-
-  if (lower.includes("summarize")) {
-    return [
-      "# Summary",
-      "",
-      `Here is a short summary related to **${topic}**.`,
-      "",
-      "## Main points",
-      "- Identify the concept the documents define.",
-      "- Keep only the ideas that answer the question.",
-      "- End with the result those documents support.",
-      "",
-      "The connected chatbot will build this summary from the top matching passages.",
-      "",
-      "*Sample response. The document search backend is not connected yet.*"
-    ].join("\n");
+  if (response.status === 401) {
+    logoutUser();
+    throw new Error("Session expired. Please log in again.");
   }
 
-  if (lower.includes("find") || lower.includes("specific")) {
-    return [
-      "# Matching information",
-      "",
-      `I looked for details related to **${topic}**.`,
-      "",
-      "## What to check",
-      "- Section headings that use the same terms as the question.",
-      "- Definitions, steps, and examples near those headings.",
-      "- Any quoted value, name, or limitation tied to the question.",
-      "",
-      "A later search call would look like this:",
-      "",
-      "```",
-      "search_and_summarize(query, top_k=5)",
-      "```",
-      "",
-      "*Sample response. The document search backend is not connected yet.*"
-    ].join("\n");
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.detail || "Failed to get response from FastAPI.");
   }
 
-  return [
-    "# Explanation",
-    "",
-    `Here is a clear explanation for **${topic}**.`,
-    "",
-    "## How to read it",
-    "- Start with the definition in your documents.",
-    "- Follow any steps in the order they are written.",
-    "- Use an example from the same section if one is included.",
-    "",
-    "Until the backend is connected, this answer is only a formatted sample. The live app will call `search_and_summarize`.",
-    "",
-    "*Sample response. The document search backend is not connected yet.*"
-  ].join("\n");
+  return await response.json();
 }
-
-// Swap this function for a fetch() call when the FastAPI endpoint is ready.
-// The Python service should return the string from:
-//   RAGSearch.search_and_summarize(query, top_k=5)
-//
-// const response = await fetch("http://127.0.0.1:8000/api/chat", {
-//   method: "POST",
-//   headers: { "Content-Type": "application/json" },
-//   body: JSON.stringify({ query, top_k: 5 })
-// });
-// if (!response.ok) throw new Error("Request failed");
-// const data = await response.json();
-// return data.answer;
-
-async function getAssistantReply(query) {
-
-    const response = await fetch("http://127.0.0.1:8000/chat", {
-        method: "POST",
-
-        headers: {
-            "Content-Type": "application/json"
-        },
-
-        body: JSON.stringify({
-            question: query,
-            top_k: 5
-        })
-    });
-
-    if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-
-        throw new Error(
-            errorData.detail || "Failed to get response from FastAPI."
-        );
-    }
-
-    const data = await response.json();
-
-    return data.answer;
-}
-
 
 async function sendMessage(query) {
   let conversation = getActive();
+  const isNewConversation = !conversation;
+
   if (!conversation) {
     conversation = {
       id: uid(),
@@ -571,33 +588,57 @@ async function sendMessage(query) {
     state.activeId = conversation.id;
   }
 
+  const history = conversation.messages
+    .filter((msg) => !msg.pending && msg.content.trim() !== "")
+    .slice(-8)
+    .map((msg) => ({
+      role: msg.role,
+      content: msg.content
+    }));
+
+  const tempConversationId = conversation.id;
   const pendingId = uid();
+
   conversation.messages.push(
-    { id: uid(), role: "user", content: query, createdAt: Date.now(), pending: false },
-    { id: pendingId, role: "assistant", content: "", createdAt: Date.now(), pending: true }
+    { id: uid(), role: "user", content: query, sources: [], createdAt: Date.now(), pending: false },
+    { id: pendingId, role: "assistant", content: "", sources: [], createdAt: Date.now(), pending: true }
   );
   conversation.updatedAt = Date.now();
-  persist();
   render();
 
-  const conversationId = conversation.id;
   let answer = "Something went wrong while preparing a response. Please try again.";
+  let sources = [];
+  let serverConversationId = isNewConversation ? null : tempConversationId;
+
   try {
-      answer = await getAssistantReply(query);
+    const data = await getAssistantReply(query, serverConversationId, history);
+    answer = data.answer;
+    sources = data.sources || [];
+    if (data.conversation_id) {
+      serverConversationId = data.conversation_id;
+    }
   } catch (error) {
-      console.error("Chat API Error:", error);
-      answer = error.message || "Something went wrong. Please try again.";
+    console.error("Chat API Error:", error);
+    answer = error.message || "Something went wrong. Please try again.";
   }
 
-  const current = findConversation(conversationId);
+  const current = findConversation(tempConversationId);
   if (!current) return;
+
+  if (serverConversationId && current.id !== serverConversationId) {
+    current.id = serverConversationId;
+    if (state.activeId === tempConversationId) {
+      state.activeId = serverConversationId;
+    }
+  }
+
   const pending = current.messages.find((message) => message.id === pendingId);
   if (pending) {
     pending.content = answer;
+    pending.sources = sources;
     pending.pending = false;
   }
   current.updatedAt = Date.now();
-  persist();
   render();
 }
 
@@ -632,7 +673,109 @@ async function copyText(text) {
   if (!copied) throw new Error("Copy failed");
 }
 
+function setAdminView(unlocked) {
+  adminUnlockForm.hidden = unlocked;
+  adminContent.hidden = !unlocked;
+  adminAuthError.hidden = true;
+}
+
+function adminHeaders() {
+  return { "X-Admin-Key": sessionStorage.getItem(ADMIN_KEY_STORAGE) || "" };
+}
+
+async function openAdmin() {
+  adminStatus.hidden = true;
+  adminModal.showModal();
+  const key = sessionStorage.getItem(ADMIN_KEY_STORAGE);
+  setAdminView(Boolean(key));
+  if (key) {
+    try { await refreshAdminDocuments(); }
+    catch (error) { sessionStorage.removeItem(ADMIN_KEY_STORAGE); setAdminView(false); adminAuthError.textContent = error.message; adminAuthError.hidden = false; }
+  } else adminKeyInput.focus();
+}
+
+async function unlockAdmin(event) {
+  event.preventDefault();
+  const key = adminKeyInput.value;
+  adminAuthError.hidden = true;
+  try {
+    const response = await fetch(`${API_BASE}/admin/documents`, { headers: { "X-Admin-Key": key } });
+    if (response.status === 403) { adminAuthError.textContent = "Invalid admin key"; adminAuthError.hidden = false; return; }
+    if (!response.ok) throw new Error("Could not load documents. Check that the API is running.");
+    sessionStorage.setItem(ADMIN_KEY_STORAGE, key);
+    setAdminView(true);
+    renderAdminDocuments((await response.json()).documents || []);
+  } catch (error) { adminAuthError.textContent = error.message || "Could not connect to the API."; adminAuthError.hidden = false; }
+}
+
+async function refreshAdminDocuments() {
+  const response = await fetch(`${API_BASE}/admin/documents`, { headers: adminHeaders() });
+  if (response.status === 403) throw new Error("Invalid admin key");
+  if (!response.ok) throw new Error("Could not load documents.");
+  renderAdminDocuments((await response.json()).documents || []);
+}
+
+function renderAdminDocuments(files) {
+  adminDocuments.innerHTML = files.length ? files.map((filename) => `<li><span>${escapeHtml(filename)}</span><button class="btn btn-danger-text" type="button" data-delete-file="${escapeHtml(filename)}">Delete</button></li>`).join("") : '<li class="admin-empty">No PDF or DOCX documents yet.</li>';
+}
+
+function setAdminBusy(busy) {
+  adminBusy.hidden = !busy;
+  adminStatus.hidden = busy;
+  adminModal.querySelectorAll("button, input").forEach((control) => { control.disabled = busy; });
+}
+
+function showAdminStatus(message, success) {
+  adminStatus.textContent = message;
+  adminStatus.className = `admin-status ${success ? "is-success" : "is-error"}`;
+  adminStatus.hidden = false;
+}
+
+async function uploadAdminDocument(event) {
+  event.preventDefault();
+  const file = adminFile.files[0];
+  if (!file) return;
+  setAdminBusy(true);
+  try {
+    const body = new FormData(); body.append("file", file);
+    const response = await fetch(`${API_BASE}/admin/documents`, { method: "POST", headers: adminHeaders(), body });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || "Upload failed.");
+    adminUploadForm.reset();
+    await refreshAdminDocuments();
+    showAdminStatus(`${data.filename} indexed successfully (${data.chunks_added} chunks).`, true);
+  } catch (error) { showAdminStatus(error.message, false); }
+  finally { setAdminBusy(false); }
+}
+
+async function deleteAdminDocument(event) {
+  const button = event.target.closest("[data-delete-file]");
+  if (!button) return;
+  const filename = button.dataset.deleteFile;
+  if (!window.confirm(`Delete ${filename} and its indexed vectors?`)) return;
+  setAdminBusy(true);
+  try {
+    const response = await fetch(`${API_BASE}/admin/documents/${encodeURIComponent(filename)}`, { method: "DELETE", headers: adminHeaders() });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || "Delete failed.");
+    await refreshAdminDocuments();
+    showAdminStatus(`${data.filename} deleted.`, true);
+  } catch (error) { showAdminStatus(error.message, false); }
+  finally { setAdminBusy(false); }
+}
+
 function bindEvents() {
+  document.getElementById("logout-btn")?.addEventListener("click", logoutUser);
+  adminOpen.addEventListener("click", openAdmin);
+  adminClose.addEventListener("click", () => adminModal.close());
+  adminUnlockForm.addEventListener("submit", unlockAdmin);
+  adminUploadForm.addEventListener("submit", uploadAdminDocument);
+  adminLock.addEventListener("click", () => {
+    sessionStorage.removeItem(ADMIN_KEY_STORAGE);
+    adminModal.close();
+    setAdminView(false);
+  });
+  adminDocuments.addEventListener("click", deleteAdminDocument);
   sidebarToggle.addEventListener("click", () => setSidebar(!state.sidebarOpen));
   backdrop.addEventListener("click", () => setSidebar(false));
   newChatBtn.addEventListener("click", startNewChat);
@@ -765,9 +908,11 @@ function bindEvents() {
   });
 }
 
+renderUserProfile();
 injectIcons();
 bindEvents();
 setSidebar(defaultSidebarOpen(), false);
 render();
+fetchUserConversations();
 resizeInput();
 if (!isMobile()) messageInput.focus();

@@ -128,7 +128,14 @@ from pathlib import Path
 from typing import List, Any
 import numpy as np
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, VectorParams, PointStruct
+from qdrant_client.models import (
+    Distance,
+    VectorParams,
+    PointStruct,
+    Filter,
+    FieldCondition,
+    MatchValue,
+)
 from src.embeddings import Split_embedding
 from src.data_ingestion import load_all_documents, PROJECT_ROOT
 
@@ -139,7 +146,14 @@ COLLECTION_NAME = "rag_documents"
 class FaissVector(Split_embedding):
     """Drop-in Qdrant replacement preserving the existing interface across app.py, api/main.py, and sim_search.py."""
 
-    def __init__(self,persist_dir: str = str(DEFAULT_STORE),embedding_model: str = "all-MiniLM-L6-v2",chunk_size: int = 500,chunk_overlap: int = 200,collection_name: str = COLLECTION_NAME,):
+    def __init__(
+        self,
+        persist_dir: str = str(DEFAULT_STORE),
+        embedding_model: str = "all-MiniLM-L6-v2",
+        chunk_size: int = 500,
+        chunk_overlap: int = 200,
+        collection_name: str = COLLECTION_NAME,
+    ):
         super().__init__(chunk_size=chunk_size, chunk_overlap=chunk_overlap, model=embedding_model)
         self.persist_dir = Path(persist_dir)
         self.persist_dir.mkdir(parents=True, exist_ok=True)
@@ -147,23 +161,7 @@ class FaissVector(Split_embedding):
         # Local persistent disk storage (swap to url="http://localhost:6333" if using Docker later)
         self.client = QdrantClient(path=str(self.persist_dir))
 
-    def build_documents(self, documents: List[Any]) -> None:
-        if not documents:
-            raise ValueError("No documents were supplied to build the vector store.")
-        print(f"Building Qdrant vector store from {len(documents)} documents.")
-        chunks = self.chunking(documents)
-        vectors = self.embedding(chunks)
-
-        # Recreate collection from scratch so rebuilds do not duplicate chunks
-        if self.client.collection_exists(self.collection_name):
-            self.client.delete_collection(self.collection_name)
-
-        vector_size = vectors.shape[1]
-        self.client.create_collection(
-            collection_name=self.collection_name,
-            vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE),
-        )
-
+    def _build_metadatas(self, chunks: List[Any]) -> List[dict]:
         metadatas = []
         for chunk in chunks:
             source = chunk.metadata.get("source")
@@ -184,9 +182,54 @@ class FaissVector(Split_embedding):
                 "access_control": chunk.metadata.get("access_control"),
                 "original_metadata": chunk.metadata,
             })
+        return metadatas
 
+    def build_documents(self, documents: List[Any]) -> None:
+        if not documents:
+            raise ValueError("No documents were supplied to build the vector store.")
+        print(f"Building Qdrant vector store from {len(documents)} documents.")
+        chunks = self.chunking(documents)
+        vectors = self.embedding(chunks)
+
+        # Recreate collection from scratch so rebuilds do not duplicate chunks
+        if self.client.collection_exists(self.collection_name):
+            self.client.delete_collection(self.collection_name)
+
+        self.client.create_collection(
+            collection_name=self.collection_name,
+            vectors_config=VectorParams(size=vectors.shape[1], distance=Distance.COSINE),
+        )
+
+        metadatas = self._build_metadatas(chunks)
         self.add_embeddings(vectors, metadatas)
         print(f"Qdrant collection '{self.collection_name}' built and persisted to {self.persist_dir}.")
+
+    def index_documents(self, documents: List[Any]) -> int:
+        """Chunk and index one document set without replacing other documents."""
+        if not documents:
+            raise ValueError("No documents were supplied to index.")
+        chunks = self.chunking(documents)
+        vectors = self.embedding(chunks)
+        if not self.client.collection_exists(self.collection_name):
+            self.client.create_collection(
+                collection_name=self.collection_name,
+                vectors_config=VectorParams(size=vectors.shape[1], distance=Distance.COSINE),
+            )
+        metadatas = self._build_metadatas(chunks)
+        self.add_embeddings(vectors, metadatas)
+        return len(chunks)
+
+    def delete_document(self, filename: str) -> None:
+        """Delete only points whose document_title exactly matches filename."""
+        if not self.client.collection_exists(self.collection_name):
+            return
+        self.client.delete(
+            collection_name=self.collection_name,
+            points_selector=Filter(
+                must=[FieldCondition(key="document_title", match=MatchValue(value=filename))]
+            ),
+            wait=True,
+        )
 
     def add_embeddings(self, embeddings: np.ndarray, metadatas: List[Any]) -> None:
         if embeddings.ndim != 2 or embeddings.shape[0] == 0:
@@ -220,15 +263,15 @@ class FaissVector(Split_embedding):
         info = self.client.get_collection(self.collection_name)
         print(f"Loaded Qdrant collection '{self.collection_name}' with {info.points_count} vectors.")
 
-    def query(self, query_text: str, top_k: int = 2):
+    def query(self, query_text: str, top_k: int = 5, query_filter: Filter | None = None):
         if not query_text or not query_text.strip():
             raise ValueError("query_text cannot be empty.")
         query_vector = self.model.encode(
             [query_text], convert_to_numpy=True, normalize_embeddings=True
         ).astype(np.float32)
-        return self.search(query_vector, top_k=top_k)
+        return self.search(query_vector, top_k=top_k, query_filter=query_filter)
 
-    def search(self, query_embedding: np.ndarray, top_k: int = 2):
+    def search(self, query_embedding: np.ndarray, top_k: int = 5, query_filter: Filter | None = None):
         if top_k <= 0:
             raise ValueError("top_k must be greater than zero.")
         query_embedding = np.asarray(query_embedding, dtype=np.float32)
@@ -242,6 +285,7 @@ class FaissVector(Split_embedding):
         hits = self.client.query_points(
             collection_name=self.collection_name,
             query=query_vector,
+            query_filter=query_filter,
             with_payload=True,
             limit=top_k,
         ).points

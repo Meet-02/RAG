@@ -5,6 +5,7 @@ pypdf
 pymupdf
 sentence-transformers
 qdrant-client
+python-multipart
 chromadb
 langchain-groq
 python-dotenv

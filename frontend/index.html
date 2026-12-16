@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,6 +9,9 @@
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
   <script>
+    if (!localStorage.getItem("documind.token")) {
+      window.location.replace("login.html");
+    }
     (function () {
       try {
         var mobile = window.matchMedia("(max-width: 800px)").matches;
@@ -20,6 +24,7 @@
     })();
   </script>
 </head>
+
 <body>
   <div class="app">
     <aside class="sidebar" id="sidebar" aria-label="Sidebar">
@@ -41,15 +46,23 @@
         </div>
         <nav class="history" id="history" aria-label="Chat history"></nav>
         <div class="sidebar-footer">
+          <button class="settings-btn admin-entry" id="admin-open" type="button">
+            <span data-icon="lock"></span>
+            <span>Admin</span>
+          </button>
           <button class="settings-btn" id="settings-btn" type="button">
             <span data-icon="settings"></span>
             <span>Settings</span>
           </button>
+          <button class="settings-btn" id="logout-btn" type="button">
+            <span data-icon="logout"></span>
+            <span>Log out</span>
+          </button>
           <div class="profile">
-            <span class="profile-avatar" aria-hidden="true">G</span>
+            <span class="profile-avatar" id="profile-avatar" aria-hidden="true">U</span>
             <span class="profile-text">
-              <span class="profile-name">Guest</span>
-              <span class="profile-sub">Profile</span>
+              <span class="profile-name" id="profile-name">User</span>
+              <span class="profile-sub" id="profile-email">Signed in</span>
             </span>
           </div>
         </div>
@@ -75,9 +88,12 @@
               <p>Ask questions based on your uploaded documents.</p>
             </div>
             <div class="suggestions">
-              <button class="suggestion" type="button" data-prompt="Explain a topic from my documents.">Explain a topic from my documents.</button>
-              <button class="suggestion" type="button" data-prompt="Summarize an important concept.">Summarize an important concept.</button>
-              <button class="suggestion" type="button" data-prompt="Find specific information in my documents.">Find specific information in my documents.</button>
+              <button class="suggestion" type="button" data-prompt="Explain a topic from my documents.">Explain a topic
+                from my documents.</button>
+              <button class="suggestion" type="button" data-prompt="Summarize an important concept.">Summarize an
+                important concept.</button>
+              <button class="suggestion" type="button" data-prompt="Find specific information in my documents.">Find
+                specific information in my documents.</button>
             </div>
           </div>
         </div>
@@ -112,7 +128,7 @@
 
   <dialog class="dialog" id="settings-dialog" aria-labelledby="settings-title">
     <h2 id="settings-title">Settings</h2>
-    <p>Conversations are saved in this browser. Answers are samples until the Python RAG service is connected.</p>
+    <p>Conversations are saved to your account. Manage or clear your chat history below.</p>
     <div class="dialog-actions">
       <button class="btn btn-danger-text" id="clear-chats" type="button">Clear all chats</button>
       <button class="btn btn-primary" id="close-settings" type="button">Close</button>
@@ -128,6 +144,35 @@
     </div>
   </dialog>
 
+  <dialog class="dialog admin-dialog" id="admin-modal" aria-labelledby="admin-title">
+    <div class="admin-heading">
+      <div>
+        <p class="admin-eyebrow">KNOWLEDGE BASE</p>
+        <h2 id="admin-title">Manage documents</h2>
+      </div><button class="icon-btn" id="admin-close" type="button" aria-label="Close admin">×</button>
+    </div>
+    <form id="admin-unlock-form" class="admin-unlock">
+      <p>Enter the admin key to manage indexed documents.</p><label for="admin-key">Admin key</label><input
+        id="admin-key" type="password" autocomplete="current-password" required>
+      <p class="admin-error" id="admin-auth-error" role="alert" hidden></p><button class="btn btn-primary"
+        type="submit">Unlock</button>
+    </form>
+    <section id="admin-content" hidden>
+      <div class="admin-list-heading">
+        <h3>Documents</h3><button class="btn" id="admin-lock" type="button">Lock / Logout</button>
+      </div>
+      <ul class="admin-documents" id="admin-documents"></ul>
+      <form id="admin-upload-form" class="admin-upload"><label for="admin-file">Add a document</label><input
+          id="admin-file" type="file"
+          accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          required><button class="btn btn-primary" type="submit">Upload &amp; Index</button></form>
+    </section>
+    <div class="admin-status" id="admin-status" role="status" hidden></div>
+    <div class="admin-busy" id="admin-busy" hidden><span class="spinner" aria-hidden="true"></span><span>Processing
+        &amp; storing vectors in Qdrant... Please wait.</span></div>
+  </dialog>
+
   <script src="script.js"></script>
 </body>
+
 </html>
